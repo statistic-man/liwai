@@ -183,7 +183,12 @@ const server = http.createServer(async (req,res) => {
         const chain = implementation ? await protocol.wallet(wallet).catch(() => null) : null;
         const active = chain == null ? null : Boolean(chain.delegated && chain.limit > 0n
           && (!chain.until || chain.until > BigInt(Math.floor(Date.now() / 1000))));
-        return reply(res,200,{ state:account?.state ?? 'new', dai:formatEther(account?.balance || '0'), active });
+        let delegation = 'unknown';
+        if (chain?.delegated) delegation = 'current';
+        else if (chain?.code === '0x') delegation = 'none';
+        else if (chain?.code?.startsWith('0xef0100')) delegation = 'other';
+        else if (chain?.code) delegation = 'contract';
+        return reply(res,200,{ state:account?.state ?? 'new', dai:formatEther(account?.balance || '0'), active, delegation });
       }
       if (!runtime.ready) return reply(res,503,{ error:'服务尚未开放授权与充值' });
       if (path === '/api/enroll') {

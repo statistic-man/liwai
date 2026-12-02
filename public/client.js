@@ -5,6 +5,8 @@ const chain = '0x1a3a';
 let config, provider, address;
 let busy = false;
 let activePolicy = null;
+let delegation = 'unknown';
+const otherDelegation = '此钱包已有其他 EIP-7702 委托。切换会影响原服务，须由钱包本人确认迁移。';
 const status = (message, error = false) => {
   element('status').textContent = message;
   element('status').dataset.error = error;
@@ -25,10 +27,13 @@ const encoder = () => new Interface(config.actions);
 
 function controls(state) {
   element('connect').disabled = busy;
-  element('grant').disabled = busy || !address || !config?.ready;
+  element('grant').disabled = busy || !address || !config?.ready || ['other', 'contract'].includes(delegation);
   element('check').disabled = busy || !address;
-  element('deposit').disabled = busy || !address || !config?.ready || state !== 'approved' || activePolicy !== true;
-  element('revoke').disabled = busy || !address || !config?.implementation;
+  const canDeposit = Boolean(address && config?.ready && state === 'approved' && activePolicy === true);
+  element('deposit').disabled = busy || !canDeposit;
+  element('depositHint').hidden = canDeposit;
+  element('depositHint').textContent = activePolicy === true ? '后台接纳此钱包后可充值。' : '授权生效且后台接纳后可充值。';
+  element('revoke').disabled = busy || !address || !config?.implementation || activePolicy !== true;
 }
 
 async function activeWallet() {
@@ -53,6 +58,8 @@ async function connect() {
     }
   }
   address = getAddress(first);
+  activePolicy = null;
+  delegation = 'unknown';
   await activeWallet();
   element('address').textContent = address;
   return refresh();
@@ -62,6 +69,15 @@ async function refresh() {
   const result = await api('/api/account',{wallet:address});
   element('credit').textContent = `${result.dai} DAI`;
   activePolicy = result.active;
+  delegation = result.delegation ?? 'unknown';
+  if (delegation === 'other') {
+    status(otherDelegation, true);
+    return result.state;
+  }
+  if (delegation === 'contract') {
+    status('此地址已有合约代码，请连接可签署 EIP-7702 的普通钱包。', true);
+    return result.state;
+  }
   const chainState = activePolicy === true ? '链上授权有效' : activePolicy === false ? '链上授权未生效或已撤销' : '链上授权待核对';
   status(`${stateName[result.state] ?? result.state} · ${config?.ready ? chainState : '服务未开放授权和充值'}`);
   return result.state;
@@ -106,7 +122,7 @@ async function grant() {
       throw new Error(`未能开通此钱包的 Anubis 7702 委托。${error.shortMessage ?? error.message ?? '钱包未提供对应入口'}`);
     }
   } else {
-    throw new Error('该钱包已有其他委托，网页不会替换它');
+    throw new Error(otherDelegation);
   }
   return reportEnrollment();
 }
