@@ -152,6 +152,23 @@ export class Protocol {
     return results[0];
   }
 
+  async refund(hash, wallet) {
+    const receipt = await this.receipt(hash);
+    if (!receipt) return null;
+    if (BigInt(receipt.status) !== 1n || lower(receipt.from ?? '') !== lower(this.sender ?? '') || lower(receipt.to ?? '') !== lower(wallet)) {
+      throw new Error('退款必须由发单钱包成功原路转给此钱包');
+    }
+    const results = await Promise.all(this.providers.slice(0,2).map(provider => provider.send('eth_getTransactionByHash', [hash])));
+    const normalize = tx => tx && [tx.hash, tx.blockHash, tx.from, tx.to, tx.input, tx.value];
+    if (!results.every(Boolean) || !same(...results.map(normalize))) throw new Error('退款交易两路节点还未一致');
+    const tx = results[0];
+    if (lower(tx.hash) !== lower(hash) || tx.blockHash !== receipt.blockHash || lower(tx.from ?? '') !== lower(this.sender)
+      || lower(tx.to ?? '') !== lower(wallet) || tx.input !== '0x' || BigInt(tx.value) <= 0n) {
+      throw new Error('该哈希不是成功的原生 DAI 原路退款');
+    }
+    return BigInt(tx.value);
+  }
+
   deposit(receipt) {
     if (BigInt(receipt.status) !== 1n || lower(receipt.to ?? '') !== lower(this.implementation ?? '')) throw new Error('充值回执无效');
     const credits = receipt.logs.filter(log => lower(log.address) === lower(this.implementation)).map(log => abi.parseLog(log)).filter(log => log?.name === 'GasDeposit');

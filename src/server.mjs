@@ -152,6 +152,16 @@ const server = http.createServer(async (req,res) => {
           store.manage(getAddress(data.wallet), data.state, data.label.trim());
           return reply(res,200,{ ok:true });
         }
+        if (path === '/api/admin/refund') {
+          if (!/^0x[\da-fA-F]{64}$/.test(data.hash ?? '')) throw new Error('退款交易哈希无效');
+          if (!sender) throw new Error('发单钱包尚未配置');
+          const wallet = getAddress(data.wallet);
+          const hash = data.hash.toLowerCase();
+          const amount = await protocol.refund(hash,wallet);
+          if (amount === null) return reply(res,202,{ pending:true });
+          const result = store.recordRefund(hash,wallet,amount);
+          return reply(res,200,{ recorded:result.recorded, amount:formatEther(amount), dai:formatEther(result.account.balance) });
+        }
       }
       if (req.method === 'GET' && path === '/api/admin/status') {
         return reply(res,200,{ runtime, worker: worker.health, settings:store.settings(), accounts:store.accounts().map(showAccount),

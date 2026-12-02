@@ -16,6 +16,7 @@ export class Store {
         balance TEXT NOT NULL DEFAULT '0', created INTEGER NOT NULL, tried INTEGER NOT NULL DEFAULT 0
       );
       CREATE TABLE IF NOT EXISTS credits (hash TEXT PRIMARY KEY, wallet TEXT NOT NULL, amount TEXT NOT NULL, created INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS refunds (hash TEXT PRIMARY KEY, wallet TEXT NOT NULL, amount TEXT NOT NULL, created INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS batches (
         day TEXT PRIMARY KEY, hash TEXT UNIQUE NOT NULL, nonce TEXT NOT NULL, raw TEXT NOT NULL, wallets TEXT NOT NULL,
         maximum TEXT NOT NULL, share TEXT NOT NULL, released INTEGER NOT NULL DEFAULT 0,
@@ -50,6 +51,7 @@ export class Store {
   account(wallet) { return this.db.prepare('SELECT * FROM accounts WHERE wallet = ?').get(wallet); }
   accounts() { return this.db.prepare('SELECT * FROM accounts ORDER BY created, wallet').all(); }
   approved() { return this.db.prepare("SELECT * FROM accounts WHERE state='approved' ORDER BY tried, created, wallet").all(); }
+  isPendingWallet(wallet) { return JSON.parse(this.pending()?.wallets ?? '[]').includes(wallet); }
   hasDay(day) { return Boolean(this.db.prepare('SELECT 1 FROM batches WHERE day=?').get(String(day))); }
   pending() { return this.db.prepare("SELECT * FROM batches WHERE state='pending' LIMIT 1").get(); }
   recent() { return this.db.prepare('SELECT day,hash,wallets,opens,expires,state,result,created FROM batches ORDER BY created DESC LIMIT 20').all(); }
@@ -66,7 +68,7 @@ export class Store {
     this.transaction(() => {
       const row = this.account(wallet);
       if (!row) throw new Error('找不到此钱包');
-      if (JSON.parse(this.pending()?.wallets ?? '[]').includes(wallet)) throw new Error('此钱包有待确认的批次，请等回执后操作');
+      if (next === 'approved' && this.isPendingWallet(wallet)) throw new Error('此钱包有待确认的批次，请等回执后接纳');
       this.db.prepare('UPDATE accounts SET state=?, label=? WHERE wallet=?').run(next, label, wallet);
       this.log(next === 'approved' ? '接纳钱包' : '停用钱包', wallet);
     });
@@ -81,6 +83,23 @@ export class Store {
       this.db.prepare('UPDATE accounts SET balance=? WHERE wallet=?').run(String(BigInt(row.balance) + amount), wallet);
       this.log('Gas 到账', wallet);
       return this.account(wallet);
+    });
+  }
+
+  recordRefund(hash, wallet, amount) {
+    return this.transaction(() => {
+      const row = this.account(wallet);
+      const previous = this.db.prepare('SELECT wallet,amount FROM refunds WHERE hash=?').get(hash);
+      if (previous) {
+        if (previous.wallet !== wallet || previous.amount !== String(amount)) throw new Error('该退款哈希与原记录不符');
+        return { account: row, recorded: false };
+      }
+      if (row?.state !== 'removed' || this.isPendingWallet(wallet)) throw new Error('请先停用钱包，并等它的待确认批次结算');
+      if (amount <= 0n || BigInt(row.balance) < amount) throw new Error('退款金额无效或超出账本余额');
+      this.db.prepare('INSERT INTO refunds VALUES (?,?,?,?)').run(hash,wallet,String(amount),timestamp());
+      this.db.prepare('UPDATE accounts SET balance=? WHERE wallet=?').run(String(BigInt(row.balance)-amount),wallet);
+      this.log('退款已入账', `${wallet} · ${hash}`);
+      return { account: this.account(wallet), recorded: true };
     });
   }
 

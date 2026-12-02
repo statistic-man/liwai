@@ -9,6 +9,14 @@
 <label>固定 Gas 报价（Gwei）<input name="gasGwei" inputmode="decimal" required></label><label>每日总 Gas 预算（DAI）<input name="dailyGasDai" inputmode="decimal" required></label><label>单批最多钱包数<input name="batchSize" type="number" min="1" max="64" required></label><label>最多提前（毫秒）<input name="advanceMs" type="number" min="0" max="300" required></label></div>
 <div class="actions"><label class="switch"><input name="enabled" type="checkbox"> 启用自动发单</label><button>保存配置</button></div></form></section>
 <section><h2>客户钱包</h2><div class="table-wrap"><table><thead><tr><th>钱包</th><th>状态</th><th>Gas 余额（DAI）</th><th>备注</th><th>操作</th></tr></thead><tbody id="accounts"></tbody></table></div></section>
+<section id="refundPanel" hidden>
+<h2>退款对账</h2>
+<p class="muted">发单钱包原路退款后，填写链上交易哈希。确认到账后扣减预存余额。</p>
+<form id="refundForm"><div class="grid">
+<label>已停用钱包<select name="wallet" id="refundWallet" required></select></label>
+<label>退款交易哈希<input name="hash" placeholder="0x…" minlength="66" maxlength="66" required></label>
+</div><button>核对并入账</button></form>
+</section>
 <section><h2>最近批次</h2><div class="table-wrap"><table><thead><tr><th>开窗（北京时间）</th><th>交易 / 状态</th><th>成功 / 参与</th><th>实际 Gas（DAI）</th></tr></thead><tbody id="batches"></tbody></table></div></section>
 <section><h2>操作记录</h2><ol id="events" class="events"></ol></section>
 </div></main></body></html>

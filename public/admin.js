@@ -56,6 +56,12 @@ function draw(data) {
     cell(row,'').append(button);
   }
   if (!accounts.length) empty(walletTable,5,'暂无客户钱包申请');
+  const refundWallet = element('refundWallet');
+  const selected = refundWallet.value;
+  const refundable = accounts.filter(account => account.state === 'removed' && BigInt(account.balance) > 0n);
+  refundWallet.replaceChildren(...refundable.map(account => new Option(`${account.wallet} · ${account.dai} DAI`,account.wallet)));
+  if (refundable.some(account => account.wallet === selected)) refundWallet.value = selected;
+  element('refundPanel').hidden = !refundable.length;
   const batchTable=element('batches');
   batchTable.replaceChildren();
   for (const batch of batches) {
@@ -94,6 +100,13 @@ formAction('loginForm',async form=> {await api('/api/login',Object.fromEntries(n
 formAction('settingsForm',async form=>{
   const config=Object.fromEntries(new FormData(form));config.enabled=form.elements.enabled.checked;
   await api('/api/admin/settings',config); await load(); banner('配置已保存');
+});
+formAction('refundForm',async form=> {
+  const result = await api('/api/admin/refund',Object.fromEntries(new FormData(form)));
+  if (result.pending) { banner('退款尚未达到确认要求，稍后可用同一哈希重新核对'); return; }
+  form.elements.hash.value = '';
+  await load();
+  banner(result.recorded ? `退款已入账 ${result.amount} DAI，剩余 ${result.dai} DAI` : '该退款已入账');
 });
 element('logout').onclick=async()=>{try{await api('/api/admin/logout',{});await load();}catch(error){banner(error.message,true);}};
 element('refresh').onclick=load;

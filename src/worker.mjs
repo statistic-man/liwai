@@ -186,8 +186,9 @@ export class Worker {
       this.status('批次已结算', { hash: batch.hash });
       return;
     }
+    const wallets = JSON.parse(batch.wallets);
     if (settings.enabled && this.replayed !== batch.hash && Date.now() < (batch.expires + 1) * SECOND
-      && this.signer && batch.raw) {
+      && this.signer && batch.raw && wallets.every(wallet => this.store.account(wallet)?.state === 'approved')) {
       this.replayed = batch.hash;
       this.store.released(batch.hash);
       await this.broadcast(batch.raw, batch.hash);
