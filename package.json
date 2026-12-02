@@ -1,0 +1,10 @@
+{
+  "name": "liwai-weekly-operator",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {"node": ">=22.13"},
+  "scripts": {"start": "node src/server.mjs", "build:contract": "node scripts/build-contract.mjs"},
+  "dependencies": {"ethers": "6.15.0"},
+  "devDependencies": {"solc": "0.8.28"}
+}

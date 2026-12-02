@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>里外 · Anubis 每周销毁</title><link rel="stylesheet" href="/styles.css"><script type="module" src="/client.js"></script></head>
+<body><header><div class="shell top"><a href="/" class="brand">里外<span>Anubis 每周销毁</span></a><a href="/admin">管理后台</a></div></header>
+<main class="shell narrow"><div class="heading"><h1>开通每周销毁</h1><p>使用你已有的 Anubis 钱包。授权范围为每个协议周期最多销毁 500 LGNS，Power 记在原地址。</p></div>
+<p id="status" class="notice" role="status" aria-live="polite">正在读取服务状态…</p>
+<section><div class="section-head"><h2>钱包与授权</h2><button id="connect" class="secondary">连接钱包</button></div><p id="address" class="address muted">尚未连接</p>
+<div class="grid"><label>单批最高 Gas 分摊（DAI）<input id="limit" inputmode="decimal" placeholder="例如 10"></label><label>授权期限<select id="lifetime"><option value="0">持续至撤销</option><option value="30">30 天</option><option value="90">90 天</option></select></label></div>
+<div class="actions"><button id="grant" disabled>授权并提交申请</button><button id="check" class="secondary" disabled>刷新授权状态</button><button id="revoke" class="danger" disabled>撤销代抢权限</button></div>
+<p class="muted">如果手机浏览器未检测到钱包，请在钱包 App 内置浏览器打开此页面。开通后可关闭网页。</p></section>
+<section><div class="section-head"><h2>Gas 预存</h2><span id="credit" class="tag">等待连接</span></div>
+<p>充值会转入服务发单钱包。实际入块的 Gas 按本批钱包数平摊，回滚也按回执结算。</p>
+<div class="actions"><label class="amount">充值金额（DAI）<input id="amount" inputmode="decimal" placeholder="输入金额"></label><button id="deposit" disabled>钱包确认充值</button></div>
+</section></main></body></html>

@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>后台 · 里外每周销毁</title><link rel="stylesheet" href="/styles.css"><script type="module" src="/admin.js"></script></head>
+<body><header><div class="shell top"><a href="/" class="brand">里外<span>管理后台</span></a><div class="nav"><a href="/">客户授权</a><button id="logout" class="nav-button" hidden>退出</button></div></div></header>
+<main class="shell"><div class="heading"><h1>每周销毁管理</h1><p id="banner" role="status" aria-live="polite">正在读取服务状态…</p></div>
+<section id="loginPanel" class="login" hidden><h2>管理员登录</h2><form id="loginForm"><label>账号<input name="user" autocomplete="username" required></label><label>密码<input name="password" type="password" autocomplete="current-password" required></label><button>登录</button></form></section>
+<div id="panel" hidden>
+<div class="overview"><div><span>运行状态</span><strong id="mode">—</strong></div><div><span>下一次开放（北京时间）</span><strong id="opening">—</strong></div><div><span>待审批 / 已接纳</span><strong id="count">—</strong></div></div>
+<section><div class="section-head"><h2>发单配置</h2><button type="button" id="refresh" class="secondary">刷新</button></div><p id="hardware" class="address muted"></p><form id="settingsForm"><div class="grid settings">
+<label>固定 Gas 报价（Gwei）<input name="gasGwei" inputmode="decimal" required></label><label>每日总 Gas 预算（DAI）<input name="dailyGasDai" inputmode="decimal" required></label><label>单批最多钱包数<input name="batchSize" type="number" min="1" max="64" required></label><label>最多提前（毫秒）<input name="advanceMs" type="number" min="0" max="300" required></label></div>
+<div class="actions"><label class="switch"><input name="enabled" type="checkbox"> 启用自动发单</label><button>保存配置</button></div></form></section>
+<section><h2>客户钱包</h2><div class="table-wrap"><table><thead><tr><th>钱包</th><th>状态</th><th>Gas 余额（DAI）</th><th>备注</th><th>操作</th></tr></thead><tbody id="accounts"></tbody></table></div></section>
+<section><h2>最近批次</h2><div class="table-wrap"><table><thead><tr><th>开窗（北京时间）</th><th>交易 / 状态</th><th>成功 / 参与</th><th>实际 Gas（DAI）</th></tr></thead><tbody id="batches"></tbody></table></div></section>
+<section><h2>操作记录</h2><ol id="events" class="events"></ol></section>
+</div></main></body></html>

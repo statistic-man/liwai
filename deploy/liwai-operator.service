@@ -1,0 +1,27 @@
+[Unit]
+Description=Liwai Anubis weekly burn operator
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=liwai
+Group=liwai
+EnvironmentFile=/etc/liwai-operator/config.env
+LoadCredential=operator.key:/etc/liwai-operator/operator.key
+WorkingDirectory=/opt/liwai-operator/current
+ExecStart=/opt/liwai-operator/runtime/bin/node /opt/liwai-operator/current/src/server.mjs
+Restart=on-failure
+RestartSec=3
+UMask=0077
+StateDirectory=liwai-operator
+StateDirectoryMode=0700
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectControlGroups=true
+
+[Install]
+WantedBy=multi-user.target
