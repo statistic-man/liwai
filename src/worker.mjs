@@ -5,6 +5,10 @@ const SECOND = 1000;
 const WINDOW = 4;
 const BATCH_OVERHEAD = 135_000n;
 const WALLET_LIMIT = 545_000n;
+const NONCE_PREPARE_MS = 3500;
+const PARENT_OBSERVE_MS = 950;
+const HEAD_MAX_AGE_MS = 420;
+const HEAD_SAMPLE_INTERVAL_MS = 130;
 const delay = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
 
 export function settingsFrom(body) {
@@ -126,17 +130,22 @@ export class Worker {
       this.prepared = plan;
     }
     const first = plan.opens * SECOND - settings.advanceMs;
-    const remaining = first - Date.now();
-    if (remaining > 650) {
+    let remaining = first - Date.now();
+    if (!plan.envelope && remaining <= NONCE_PREPARE_MS) {
+      plan.envelope = await this.prepareEnvelope(plan);
+      remaining = first - Date.now();
+    }
+    const nextStage = plan.envelope ? PARENT_OBSERVE_MS : NONCE_PREPARE_MS;
+    if (remaining > nextStage) {
       this.status('批次已准备', { opening: plan.opens, count: plan.wallets.length, maximum: formatEther(plan.maximum) });
-      return Math.max(50, Math.min(900, remaining - 600));
+      return Math.max(30, Math.min(900, remaining - nextStage));
     }
     await this.release(plan, settings);
     this.prepared = null;
     return 1100;
   }
 
-  async release(plan, settings) {
+  async verifiedNonce() {
     const sources = this.protocol.providers.slice(0, 2);
     const nonceReads = await Promise.all(sources.map(async source => {
       const [previous, pending] = await Promise.all(['latest','pending'].map(tag => source.send('eth_getTransactionCount', [this.signer.address, tag])));
@@ -144,38 +153,86 @@ export class Worker {
     }));
     const nonce = nonceReads[0].previous;
     if (nonceReads.some(row => row.previous !== nonce || row.pending !== nonce)) throw new Error('发单钱包有未确认的 nonce');
+    return nonce;
+  }
 
-    let parent = 0n;
-    let parentHash = ZeroHash;
-    if (settings.advanceMs && Date.now() < plan.opens * SECOND) {
-      const heads = await Promise.race([
-        Promise.allSettled(sources.map(source => source.send('eth_getBlockByNumber', ['latest', false]))), delay(120).then(() => []),
-      ]);
-      const [a,b] = heads.map(head => head.value);
-      if (a?.hash && a.hash === b?.hash && Number(BigInt(a.timestamp)) >= plan.opens - 2 && Number(BigInt(a.timestamp)) < plan.opens) {
-        parent = BigInt(a.number);
-        parentHash = a.hash;
-      }
-    }
-    const submitAt = plan.opens * SECOND - (parent ? settings.advanceMs : 0);
-    const wait = submitAt - Date.now();
+  async prepareEnvelope(plan) {
+    const nonce = await this.verifiedNonce();
+    const fallback = await this.signEnvelope(plan, nonce, 0n, ZeroHash);
+    return { nonce, fallback };
+  }
+
+  async signEnvelope(plan, nonce, parent, parentHash) {
     const data = abi.encodeFunctionData('runBatch', [plan.wallets, [plan.opens, plan.expires, parent, parentHash, plan.day, plan.epoch], plan.share]);
     const raw = await this.signer.signTransaction({ type: 0, chainId: CHAIN, nonce: Number(nonce), gasPrice: plan.gasPrice,
       gasLimit: plan.gasLimit, to: this.protocol.implementation, data, value: 0 });
-    const hash = keccak256(raw);
-    if (wait > 0) await delay(Math.max(0, submitAt - Date.now()));
-    if (Date.now() >= (plan.expires + 1) * SECOND) throw new Error('批次已错过开窗，未广播');
-    this.store.reserve({ ...plan, raw, hash, nonce, settingsKey: JSON.stringify(settings) });
-    // Persist the envelope before any send. Recovery may only broadcast the identical hash.
-    this.store.released(hash);
-    await this.broadcast(raw, hash);
-    this.status('等待批次回执', { hash });
+    return { raw, hash: keccak256(raw) };
   }
 
-  async broadcast(raw, hash) {
-    const results = await Promise.allSettled(this.protocol.providers.map(provider => provider.send('eth_sendRawTransaction', [raw])));
-    const accepted = results.filter(result => result.status === 'fulfilled' && result.value.toLowerCase() === hash).length;
-    this.store.log('广播', `${hash} · ${accepted}/${results.length} 个 RPC 返回同一哈希`);
+  async observeParent(opens, cutoff) {
+    if (cutoff <= Date.now()) return null;
+    const observed = new Map();
+    const sample = async (provider, index) => {
+      while (Date.now() < cutoff - 40 && !this.closed) {
+        const started = Date.now();
+        try {
+          const header = await provider.send('eth_getBlockByNumber', ['latest', false]);
+          if (header && Date.now() <= cutoff && /^0x[\da-fA-F]{64}$/.test(header.hash)) {
+            observed.set(index, { hash: header.hash, number: BigInt(header.number), timestamp: Number(BigInt(header.timestamp)), started });
+          }
+        } catch {
+          // Keep a prior observation only while its request is still fresh.
+        }
+        await delay(Math.max(0, started + HEAD_SAMPLE_INTERVAL_MS - Date.now()));
+      }
+    };
+    for (const [index, provider] of this.protocol.providers.entries()) void sample(provider, index);
+    await delay(Math.max(0, cutoff - Date.now()));
+    const now = Date.now();
+    const heads = [...observed.values()].filter(head => now - head.started <= HEAD_MAX_AGE_MS);
+    if (heads.length < 2 || heads.some(head => head.timestamp >= opens)) return null;
+    const highest = heads.reduce((height, head) => head.number > height ? head.number : height, 0n);
+    const latest = heads.filter(head => head.number === highest && head.timestamp === opens - 1);
+    if (latest.length < 2 || latest.some(head => head.hash !== latest[0].hash)) return null;
+    return latest[0];
+  }
+
+  async release(plan, settings) {
+    const { nonce, fallback } = plan.envelope ?? await this.prepareEnvelope(plan);
+    const opensAt = plan.opens * SECOND;
+    const first = opensAt - settings.advanceMs;
+    const [candidate, latestNonce] = await Promise.all([
+      settings.advanceMs ? this.observeParent(plan.opens, first) : null,
+      this.verifiedNonce(),
+    ]);
+    if (latestNonce !== nonce) throw new Error('发单钱包 nonce 已变化，取消本轮预签批次');
+    let parent = candidate;
+    let envelope = parent ? await this.signEnvelope(plan, nonce, parent.number, parent.hash) : fallback;
+    if (parent && Date.now() >= opensAt) {
+      parent = null;
+      envelope = fallback;
+    }
+    const submitAt = parent ? first : opensAt;
+    if (submitAt > Date.now()) await delay(submitAt - Date.now());
+    if (this.closed || Date.now() >= (plan.expires + 1) * SECOND) throw new Error('批次已错过开窗或服务停止，未广播');
+    this.store.reserve({ ...plan, ...envelope, nonce });
+    // Persist the selected envelope before any send. Recovery only rebroadcasts this hash.
+    this.store.released(envelope.hash);
+    await this.broadcast(envelope.raw, envelope.hash, { submitAt, opensAt });
+    this.status('等待批次回执', { hash: envelope.hash });
+  }
+
+  async broadcast(raw, hash, timing) {
+    const sentAt = Date.now();
+    const results = await Promise.allSettled(this.protocol.providers.map(async provider => {
+      const reported = await provider.send('eth_sendRawTransaction', [raw]);
+      return { reported, ms: Date.now() - sentAt };
+    }));
+    const accepted = results.filter(result => result.status === 'fulfilled'
+      && typeof result.value.reported === 'string' && result.value.reported.toLowerCase() === hash);
+    const arrival = accepted.length ? ` · 首个 RPC 接受耗时 ${Math.min(...accepted.map(result => result.value.ms))}ms` : '';
+    const launch = timing ? ` · 相对开窗 ${sentAt - timing.opensAt}ms · 相对计划 ${sentAt - timing.submitAt}ms` : '';
+    this.store.log('广播', `${hash} · ${accepted.length}/${results.length} 个 RPC 返回同一哈希${launch}${arrival}`);
   }
 
   async track(batch, settings) {
