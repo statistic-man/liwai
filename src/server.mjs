@@ -7,6 +7,7 @@ import { getAddress, formatEther, Wallet } from 'ethers';
 import { Store } from './store.mjs';
 import { Protocol, DEFAULT_RPC, chainProviders } from './protocol.mjs';
 import { Worker, settingsFrom } from './worker.mjs';
+import { previousMedianQuote } from './gas-quote.mjs';
 
 process.umask(0o077);
 const derive = promisify(deriveKey);
@@ -164,7 +165,11 @@ const server = http.createServer(async (req,res) => {
         }
       }
       if (req.method === 'GET' && path === '/api/admin/status') {
-        return reply(res,200,{ runtime, worker: worker.health, settings:store.settings(), accounts:store.accounts().map(showAccount),
+        const settings = store.settings();
+        const quote = settings.gasMode === 'previousMedian'
+          ? await previousMedianQuote().catch(error => ({ error: error.message }))
+          : { gasGwei: settings.gasGwei };
+        return reply(res,200,{ runtime, worker: worker.health, settings, quote, accounts:store.accounts().map(showAccount),
           batches:store.recent().map(row=>({ ...row, wallets:JSON.parse(row.wallets), result:row.result ? JSON.parse(row.result) : null })), events:store.events(), sender, implementation });
       }
       return reply(res,404,{ error:'找不到接口' });

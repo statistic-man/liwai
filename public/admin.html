@@ -5,8 +5,13 @@
 <section id="loginPanel" class="login" hidden><h2>管理员登录</h2><form id="loginForm"><label>账号<input name="user" autocomplete="username" required></label><label>密码<input name="password" type="password" autocomplete="current-password" required></label><button>登录</button></form></section>
 <div id="panel" hidden>
 <div class="overview"><div><span>运行状态</span><strong id="mode">—</strong></div><div><span>下一次开放（北京时间）</span><strong id="opening">—</strong></div><div><span>待审批 / 已接纳</span><strong id="count">—</strong></div></div>
-<section><div class="section-head"><h2>发单配置</h2><button type="button" id="refresh" class="secondary">刷新</button></div><p id="hardware" class="address muted"></p><form id="settingsForm"><div class="grid settings">
-<label>固定 Gas 报价（Gwei）<input name="gasGwei" inputmode="decimal" required></label><label>每日总 Gas 预算（DAI）<input name="dailyGasDai" inputmode="decimal" required></label><label>单批最多钱包数<input name="batchSize" type="number" min="1" max="64" required></label><label>最多提前（毫秒）<input name="advanceMs" type="number" min="0" max="300" required></label></div>
+<section><div class="section-head"><h2>发单配置</h2><button type="button" id="refresh" class="secondary">刷新</button></div><p id="hardware" class="address muted"></p><form id="settingsForm">
+<div class="grid">
+<label>报价来源<select name="gasMode"><option value="fixed">固定报价</option><option value="previousMedian">前一天中位数 +10%</option></select></label>
+<div><p id="quoteHint" class="muted" role="status"></p></div>
+</div>
+<div class="grid settings">
+<label>手动 Gas 报价（Gwei）<input name="gasGwei" inputmode="decimal" required></label><label>每日总 Gas 预算（DAI）<input name="dailyGasDai" inputmode="decimal" required></label><label>单批最多钱包数<input name="batchSize" type="number" min="1" max="64" required></label><label>最多提前（毫秒）<input name="advanceMs" type="number" min="0" max="300" required></label></div>
 <div class="actions"><label class="switch"><input name="enabled" type="checkbox"> 启用自动发单</label><button>保存配置</button></div></form></section>
 <section><h2>客户钱包</h2><div class="table-wrap"><table><thead><tr><th>钱包</th><th>状态</th><th>Gas 余额（DAI）</th><th>备注</th><th>操作</th></tr></thead><tbody id="accounts"></tbody></table></div></section>
 <section id="refundPanel" hidden>

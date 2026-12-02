@@ -4,7 +4,7 @@ import { randomBytes, createHash } from 'node:crypto';
 const timestamp = () => Math.floor(Date.now() / 1000);
 const digest = token => createHash('sha256').update(token).digest('hex');
 const json = JSON.stringify;
-const defaults = { enabled: false, gasGwei: '0', dailyGasDai: '0', batchSize: 12, advanceMs: 0 };
+const defaults = { enabled: false, gasMode: 'fixed', gasGwei: '0', dailyGasDai: '0', batchSize: 12, advanceMs: 0 };
 
 export class Store {
   constructor(file) {

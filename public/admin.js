@@ -21,8 +21,13 @@ function anchor(hash) {
   return node;
 }
 
+function updateQuoteForm() {
+  const form = element('settingsForm');
+  form.elements.gasGwei.readOnly = form.elements.gasMode.value === 'previousMedian';
+}
+
 function draw(data) {
-  const { worker, runtime, settings, accounts, batches, events } = data;
+  const { worker, runtime, settings, quote, accounts, batches, events } = data;
   element('mode').textContent=worker.mode;
   element('opening').textContent=time(worker.opening);
   element('count').textContent=`${accounts.filter(row=>row.state==='pending').length} / ${accounts.filter(row=>row.state==='approved').length}`;
@@ -30,8 +35,12 @@ function draw(data) {
   banner(runtime.ready ? (worker.reason ?? '链上检查已就绪') : runtime.reason, !runtime.ready);
   {
     const form=element('settingsForm');
-    for (const name of ['gasGwei','dailyGasDai','batchSize','advanceMs']) form.elements[name].value=settings[name];
+    for (const name of ['gasMode','gasGwei','dailyGasDai','batchSize','advanceMs']) form.elements[name].value=settings[name];
     form.elements.enabled.checked=settings.enabled;
+    updateQuoteForm();
+    element('quoteHint').textContent = quote.error ?? (quote.sourceDate
+      ? `今日参考 ${quote.gasGwei} Gwei，基于 ${quote.sourceDate} 的 ${quote.samples} 笔成交`
+      : `当前固定报价 ${quote.gasGwei} Gwei`);
   }
   const walletTable=element('accounts');
   walletTable.replaceChildren();
@@ -109,5 +118,6 @@ formAction('refundForm',async form=> {
   banner(result.recorded ? `退款已入账 ${result.amount} DAI，剩余 ${result.dai} DAI` : '该退款已入账');
 });
 element('logout').onclick=async()=>{try{await api('/api/admin/logout',{});await load();}catch(error){banner(error.message,true);}};
+element('settingsForm').elements.gasMode.onchange = updateQuoteForm;
 element('refresh').onclick=load;
 void load();

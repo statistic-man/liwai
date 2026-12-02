@@ -1,5 +1,6 @@
 import { Wallet, formatEther, keccak256, parseEther, parseUnits, toQuantity, ZeroHash } from 'ethers';
 import { abi, AMOUNT, batchOutcome, CHAIN } from './protocol.mjs';
+import { previousMedianQuote } from './gas-quote.mjs';
 
 const SECOND = 1000;
 const WINDOW = 4;
@@ -13,19 +14,22 @@ const delay = milliseconds => new Promise(resolve => setTimeout(resolve, millise
 
 export function settingsFrom(body) {
   const enabled = body.enabled === true;
+  const gasMode = body.gasMode ?? 'fixed';
   const gasGwei = String(body.gasGwei ?? '');
   const dailyGasDai = String(body.dailyGasDai ?? '');
   const batchSize = Number(body.batchSize);
   const advanceMs = Number(body.advanceMs);
-  if (!/^\d{1,8}(?:\.\d{1,9})?$/.test(gasGwei) || !/^\d{1,8}(?:\.\d{1,18})?$/.test(dailyGasDai)
+  if (!['fixed', 'previousMedian'].includes(gasMode) || !/^\d{1,8}(?:\.\d{1,9})?$/.test(gasGwei) || !/^\d{1,8}(?:\.\d{1,18})?$/.test(dailyGasDai)
     || !Number.isInteger(batchSize) || batchSize < 1 || batchSize > 64
     || !Number.isInteger(advanceMs) || advanceMs < 0 || advanceMs > 300) throw new Error('报价、预算、钱包数或提前量超出范围');
-  if (enabled && (parseUnits(gasGwei, 9) === 0n || parseEther(dailyGasDai) === 0n)) throw new Error('启用前设置正数报价和每日预算');
-  return { enabled, gasGwei, dailyGasDai, batchSize, advanceMs };
+  if (enabled && (parseEther(dailyGasDai) === 0n || (gasMode === 'fixed' && parseUnits(gasGwei, 9) === 0n))) {
+    throw new Error('启用前设置每日预算，使用手动报价时填写正数报价');
+  }
+  return { enabled, gasMode, gasGwei, dailyGasDai, batchSize, advanceMs };
 }
 
-function choose(candidates, settings, fees) {
-  const gasPrice = parseUnits(settings.gasGwei, 9);
+function choose(candidates, settings, fees, quote) {
+  const gasPrice = parseUnits(quote, 9);
   const cap = parseEther(settings.dailyGasDai);
   // Largest affordable split first; keep the persisted round-robin ordering.
   for (let count = Math.min(candidates.length, settings.batchSize); count >= 1; count--) {
@@ -118,9 +122,18 @@ export class Worker {
         for (const item of group) if (item.status === 'fulfilled' && item.value) candidates.push(item.value);
         if (candidates.length >= 64 || Date.now() >= (snapshot.opening + 1) * SECOND) break;
       }
-      const budget = choose(candidates, settings, snapshot.fees);
+      let quote = settings.gasGwei;
+      if (candidates.length && settings.gasMode === 'previousMedian') {
+        try {
+          quote = (await previousMedianQuote(snapshot.opening)).gasGwei;
+        } catch (error) {
+          this.status('等待 Gas 看板', { opening: next, reason: error.message });
+          return 1500;
+        }
+      }
+      const budget = choose(candidates, settings, snapshot.fees, quote);
       if (!budget) {
-        this.status('本轮无符合条件的钱包', { opening: next, checked: rows.length, eligible: candidates.length });
+        this.status('本轮无符合条件的钱包', { opening: next, checked: rows.length, eligible: candidates.length, quote });
         return 1500;
       }
       plan = {
