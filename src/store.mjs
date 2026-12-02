@@ -66,7 +66,7 @@ export class Store {
     this.transaction(() => {
       const row = this.account(wallet);
       if (!row) throw new Error('找不到此钱包');
-      if (this.pending()?.wallets.includes(wallet)) throw new Error('此钱包有待确认的批次，请等回执后操作');
+      if (JSON.parse(this.pending()?.wallets ?? '[]').includes(wallet)) throw new Error('此钱包有待确认的批次，请等回执后操作');
       this.db.prepare('UPDATE accounts SET state=?, label=? WHERE wallet=?').run(next, label, wallet);
       this.log(next === 'approved' ? '接纳钱包' : '停用钱包', wallet);
     });
@@ -86,7 +86,10 @@ export class Store {
 
   reserve(batch) {
     this.transaction(() => {
-      if (!this.settings().enabled || this.pending() || this.hasDay(batch.day)) throw new Error('批次已安排或服务已暂停');
+      const current = this.settings();
+      if (!current.enabled || JSON.stringify(current) !== batch.settingsKey || this.pending() || this.hasDay(batch.day)) {
+        throw new Error('发单配置已变、批次已安排或服务已暂停');
+      }
       for (const wallet of batch.wallets) {
         const account = this.account(wallet);
         if (!account || account.state !== 'approved' || BigInt(account.balance) < batch.share) throw new Error('参与钱包状态或余额已变');

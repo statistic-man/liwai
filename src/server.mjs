@@ -5,7 +5,7 @@ import { randomBytes, scrypt as deriveKey, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { getAddress, formatEther, Wallet } from 'ethers';
 import { Store } from './store.mjs';
-import { Protocol, DEFAULT_RPC, chainProviders, abi } from './protocol.mjs';
+import { Protocol, DEFAULT_RPC, chainProviders } from './protocol.mjs';
 import { Worker, settingsFrom } from './worker.mjs';
 
 process.umask(0o077);
@@ -45,6 +45,7 @@ async function refresh() {
 
 const actions = [
   'function setPolicy(uint128 maxGasShare,uint48 validUntil)', 'function revoke()', 'function deposit() payable',
+  'function policy() view returns (uint128 maxGasShare,uint48 validUntil,uint256 lastEpoch)',
 ];
 const assets = new Map([
   ['/', ['../public/index.html','text/html; charset=utf-8']],
@@ -163,7 +164,12 @@ const server = http.createServer(async (req,res) => {
       const data = await body(req);
       const wallet = getAddress(data.wallet);
       const account = store.account(wallet);
-      if (path === '/api/account') return reply(res,200,{ state:account?.state ?? 'new', dai:formatEther(account?.balance || '0') });
+      if (path === '/api/account') {
+        const chain = implementation ? await protocol.wallet(wallet).catch(() => null) : null;
+        const active = chain == null ? null : Boolean(chain.delegated && chain.limit > 0n
+          && (!chain.until || chain.until > BigInt(Math.floor(Date.now() / 1000))));
+        return reply(res,200,{ state:account?.state ?? 'new', dai:formatEther(account?.balance || '0'), active });
+      }
       if (!runtime.ready) return reply(res,503,{ error:'服务尚未开放授权与充值' });
       if (path === '/api/enroll') {
         const policy = await protocol.wallet(wallet);

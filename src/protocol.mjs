@@ -138,6 +138,7 @@ export class Protocol {
     const results = await Promise.all(this.providers.slice(0,2).map(async provider => {
       const receipt = await provider.send('eth_getTransactionReceipt', [hash]);
       if (!receipt) return null;
+      if (receipt.transactionHash?.toLowerCase() !== hash.toLowerCase()) throw new Error('回执交易哈希不符');
       const [canonical, height] = await Promise.all([
         provider.send('eth_getBlockByNumber', [receipt.blockNumber, false]), provider.send('eth_blockNumber', []),
       ]);
@@ -145,7 +146,7 @@ export class Protocol {
       return receipt;
     }));
     if (!results.every(Boolean)) return null;
-    const normalized = r => [r.from,r.to,r.status,r.blockHash,r.gasUsed,r.effectiveGasPrice,
+    const normalized = r => [r.transactionHash,r.from,r.to,r.status,r.blockHash,r.contractAddress,r.gasUsed,r.effectiveGasPrice,
       r.logs.map(log => [log.address,log.data,log.topics,log.logIndex,log.removed ?? false])];
     if (!same(...results.map(normalized))) throw new Error('RPC 回执不一致');
     return results[0];

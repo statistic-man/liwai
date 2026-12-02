@@ -1,0 +1,7 @@
+[Unit]
+Description=Renew Liwai public HTTPS certificate
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/liwai-certbot/bin/certbot renew --quiet --cert-name 47.96.112.137 --deploy-hook '/usr/sbin/nginx -s reload'

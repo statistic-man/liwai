@@ -4,6 +4,7 @@ const element = id => document.getElementById(id);
 const chain = '0x1a3a';
 let config, provider, address;
 let busy = false;
+let activePolicy = null;
 const status = (message, error = false) => {
   element('status').textContent = message;
   element('status').dataset.error = error;
@@ -26,7 +27,7 @@ function controls(state) {
   element('connect').disabled = busy;
   element('grant').disabled = busy || !address || !config?.ready;
   element('check').disabled = busy || !address;
-  element('deposit').disabled = busy || !address || !config?.ready || state !== 'approved';
+  element('deposit').disabled = busy || !address || !config?.ready || state !== 'approved' || activePolicy !== true;
   element('revoke').disabled = busy || !address || !config?.implementation;
 }
 
@@ -60,7 +61,9 @@ async function connect() {
 async function refresh() {
   const result = await api('/api/account',{wallet:address});
   element('credit').textContent = `${result.dai} DAI`;
-  status(`${stateName[result.state] ?? result.state}${config?.ready ? '' : ' · 服务未开放授权和充值'}`);
+  activePolicy = result.active;
+  const chainState = activePolicy === true ? '链上授权有效' : activePolicy === false ? '链上授权未生效或已撤销' : '链上授权待核对';
+  status(`${stateName[result.state] ?? result.state} · ${config?.ready ? chainState : '服务未开放授权和充值'}`);
   return result.state;
 }
 
@@ -113,11 +116,14 @@ async function revoke() {
   const code = (await request('eth_getCode',[address,'latest'])).toLowerCase();
   if (code !== marker()) throw new Error('此地址没有指向本服务的链上委托');
   await request('eth_sendTransaction',[{from:address,to:address,data:encoder().encodeFunctionData('revoke'),value:'0x0'}]);
+  activePolicy = null;
   status('撤销已提交。钱包回执确认后，代抢权限会失效。');
 }
 
 async function deposit() {
   await activeWallet();
+  const requirements = await api('/api/account',{wallet:address});
+  if (requirements.state !== 'approved' || requirements.active !== true) throw new Error('充值前请确认已经接纳，且链上授权有效');
   const value = toQuantity(positiveAmount('amount'));
   const hash = await request('eth_sendTransaction',[{from:address,to:config.implementation,data:encoder().encodeFunctionData('deposit'),value}]);
   if (!isHexString(hash,32)) throw new Error('钱包未返回充值交易哈希');
